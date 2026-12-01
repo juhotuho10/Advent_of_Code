@@ -53,11 +53,9 @@ fn part_2(_my_input: &[String]) {
     dbg!(solution_2);
 }
 
-fn solution_1(input: &[String]) -> u64 {
-    let parsed: Vec<u32> = parse_input(input);
-
+fn sorted_by_count(input: Vec<u32>) -> Vec<u32> {
     let mut counts: HashMap<u32, u32> = HashMap::new();
-    for k in parsed {
+    for k in input {
         let val = counts.entry(k).or_default();
         *val += 1;
     }
@@ -65,25 +63,24 @@ fn solution_1(input: &[String]) -> u64 {
     let mut key_val: Vec<(u32, u32)> = counts.into_iter().collect();
 
     key_val.sort_by_key(|(_, count)| *count);
-    key_val.reverse();
+    key_val.into_iter().map(|(i, _)| i).collect()
+}
 
-    key_val[..3].iter().map(|(i, _)| i).product::<u32>() as u64
+fn solution_1(input: &[String]) -> u64 {
+    let parsed: Vec<u32> = parse_input(input);
+
+    let mut sorted_by_count = sorted_by_count(parsed);
+    sorted_by_count.reverse();
+
+    sorted_by_count[..3].iter().product::<u32>() as u64
 }
 
 fn solution_2(input: &[String]) -> u64 {
     let parsed: Vec<u32> = parse_input(input);
 
-    let mut counts: HashMap<u32, u32> = HashMap::new();
-    for k in parsed {
-        let val = counts.entry(k).or_default();
-        *val += 1;
-    }
+    let sorted_by_count = sorted_by_count(parsed);
 
-    let mut key_val: Vec<(u32, u32)> = counts.into_iter().collect();
-
-    key_val.sort_by_key(|(_, count)| *count);
-
-    key_val[..3].iter().map(|(i, _)| i).product::<u32>() as u64
+    sorted_by_count[..3].iter().product::<u32>() as u64
 }
 
 fn parse_input(input: &[String]) -> Vec<u32> {
