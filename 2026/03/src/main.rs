@@ -12,13 +12,26 @@ use std::{
     collections::HashSet,
     fs::File,
     io::{BufRead, BufReader},
+    ops::{Add, Sub},
     time::Instant,
 };
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
-enum Corner {
-    Corner,
-    None,
+struct Coord(i32, i32);
+
+impl Add for Coord {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self(self.0 + other.0, self.1 + other.1)
+    }
+}
+impl Sub for Coord {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self(self.0 - other.0, self.1 - other.1)
+    }
 }
 
 fn main() {
@@ -58,42 +71,14 @@ fn part_2(_my_input: &[String]) {
     dbg!(solution_2);
 }
 
-fn find_next(col: &[Corner]) -> Vec<usize> {
-    let mut all_next = vec![];
-    for (i, x) in col.iter().enumerate() {
-        if *x == Corner::Corner {
-            all_next.push(i + 1);
-        }
-    }
-
-    all_next
-}
-
-fn find_next_2d(grid: &[Vec<Corner>]) -> Vec<Vec<(usize, usize)>> {
-    let mut all_next = vec![];
-    for (row_i, col) in grid.iter().enumerate() {
-        let mut col_coords = vec![];
-        for (col_i, x) in col.iter().enumerate() {
-            if *x == Corner::Corner {
-                col_coords.push((row_i, col_i));
-            }
-        }
-
-        all_next.push(col_coords);
-    }
-
-    all_next
-}
-
 fn solution_1(input: &[String]) -> u64 {
     let (corner_vec, corner_set) = parse_input(input);
     find_squares(&corner_vec, &corner_set)
 }
 
 fn solution_2(input: &[String]) -> u64 {
-    let (corner_vec, corner_set) = parse_input(input);
-    let mut square_count = find_squares(&corner_vec, &corner_set);
-    let all_next = find_next_2d(&corner_vec);
+    let (all_next, corner_set) = parse_input(input);
+    let mut square_count = find_squares(&all_next, &corner_set);
 
     for (row_1_i, row_1) in all_next.iter().enumerate() {
         for coord_1 in row_1 {
@@ -102,20 +87,13 @@ fn solution_2(input: &[String]) -> u64 {
                     if coord_2.1 <= coord_1.1 {
                         continue;
                     }
-                    let diff = (
-                        -(coord_2.0 as i32 - coord_1.0 as i32),
-                        coord_2.1 as i32 - coord_1.1 as i32,
-                    );
-
-                    let rev_diff = (diff.1, diff.0);
-                    let coord_3 = (
-                        (coord_1.0 as i32 + rev_diff.0) as usize,
-                        (coord_1.1 as i32 + rev_diff.1) as usize,
-                    );
-                    let coord_4 = (
-                        (coord_2.0 as i32 + rev_diff.0) as usize,
-                        (coord_2.1 as i32 + rev_diff.1) as usize,
-                    );
+                    let diff = *coord_2 - *coord_1;
+                    let rev_diff = Coord(diff.1, -diff.0);
+                    let coord_3 = *coord_1 + rev_diff;
+                    let coord_4 = *coord_2 + rev_diff;
+                    if coord_3.1 < 0 || coord_4.0 < 0 {
+                        continue;
+                    }
 
                     if corner_set.contains(&coord_3) && corner_set.contains(&coord_4) {
                         square_count += 1;
@@ -127,23 +105,20 @@ fn solution_2(input: &[String]) -> u64 {
     square_count
 }
 
-fn find_squares(corner_vec: &[Vec<Corner>], corner_set: &HashSet<(usize, usize)>) -> u64 {
+fn find_squares(all_corners: &[Vec<Coord>], corner_set: &HashSet<Coord>) -> u64 {
     let mut count: u64 = 0;
-    let h = corner_vec.len();
-    let l = corner_vec[0].len();
 
-    let all_corners: Vec<Vec<(usize, usize)>> = find_next_2d(&corner_vec);
+    let h = all_corners.len();
 
     for row_i in 0..h {
-        let row = &corner_vec[row_i];
-        for col_i in 0..l {
-            if row[col_i] == Corner::Corner {
-                for diff in find_next(&row[(col_i + 1)..]) {
-                    let next_coord_1 = (row_i + diff, col_i);
-                    let next_coord_2 = (row_i + diff, col_i + diff);
-                    if corner_set.contains(&next_coord_1) && corner_set.contains(&next_coord_2) {
-                        count += 1;
-                    }
+        let row = &all_corners[row_i];
+        for (i, corner) in row.iter().enumerate() {
+            for next_corner in row[(i + 1)..].iter() {
+                let diff = next_corner.1 - corner.1;
+                let next_coord_1 = Coord(row_i as i32 + diff, corner.1);
+                let next_coord_2 = Coord(row_i as i32 + diff, corner.1 + diff);
+                if corner_set.contains(&next_coord_1) && corner_set.contains(&next_coord_2) {
+                    count += 1;
                 }
             }
         }
@@ -151,18 +126,17 @@ fn find_squares(corner_vec: &[Vec<Corner>], corner_set: &HashSet<(usize, usize)>
     count
 }
 
-fn parse_input(input: &[String]) -> (Vec<Vec<Corner>>, HashSet<(usize, usize)>) {
+fn parse_input(input: &[String]) -> (Vec<Vec<Coord>>, HashSet<Coord>) {
     let mut corners = HashSet::new();
-    let mut corner_vec = vec![];
+    let mut corner_vec: Vec<Vec<Coord>> = vec![];
     for (row_i, row_chars) in input.iter().enumerate() {
-        let mut row_vec: Vec<Corner> = vec![];
+        let mut row_vec: Vec<Coord> = vec![];
         for (col_i, c) in row_chars.char_indices() {
             if c == '#' {
-                corners.insert((row_i, col_i));
-                row_vec.push(Corner::Corner);
-            } else {
-                row_vec.push(Corner::None);
-            }
+                let coord = Coord(row_i as i32, col_i as i32);
+                corners.insert(coord);
+                row_vec.push(coord);
+            };
         }
         corner_vec.push(row_vec);
     }
