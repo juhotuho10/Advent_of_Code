@@ -151,35 +151,28 @@ impl Display {
 
     fn do_all_ops(
         self,
-        state_cache: &mut HashSet<(Ops, Display)>,
         cache: &mut HashSet<u32>,
         possible_ops: &[Ops],
         starting_depth: Option<u8>,
     ) {
-        let mut ops_to_check = VecDeque::with_capacity(10000);
-        ops_to_check.push_back((self, Ops::Bksp, starting_depth));
+        let mut ops_to_check = VecDeque::with_capacity(500);
+        ops_to_check.push_back((self, starting_depth));
 
-        while let Some((display, new_op, curr_depth)) = ops_to_check.pop_front() {
-            if !state_cache.insert((new_op, display)) {
-                continue;
-            }
-
-            //dbg!(new_op, self.0);
-
-            let Some(new_self) = display.do_op(new_op) else {
-                //println!("over 4 nums");
-                continue;
-            };
-
-            cache.insert(new_self.to_num());
-
+        while let Some((display, curr_depth)) = ops_to_check.pop_front() {
             if let Some(0) = curr_depth {
                 //println!("reached depth limit");
                 continue;
             }
 
-            for op in possible_ops {
-                ops_to_check.push_back((new_self.clone(), *op, curr_depth.map(|x| x - 1)));
+            for &op in possible_ops {
+                let Some(new_self) = display.do_op(op) else {
+                    //println!("over 4 nums");
+                    continue;
+                };
+
+                if cache.insert(new_self.to_num()) {
+                    ops_to_check.push_back((new_self, curr_depth.map(|x| x - 1)));
+                }
             }
         }
     }
@@ -263,10 +256,8 @@ fn solution_1(input: &[String]) -> u64 {
 
     let mut num_cache: HashSet<u32> = HashSet::new();
 
-    let mut state_cache: HashSet<(Ops, Display)> = HashSet::new();
-
     let new_display = Display::new();
-    new_display.do_all_ops(&mut state_cache, &mut num_cache, &parsed_ops, Some(3));
+    new_display.do_all_ops(&mut num_cache, &parsed_ops, Some(3));
 
     num_cache.into_iter().sum::<u32>() as u64
 }
@@ -275,10 +266,9 @@ fn solution_2(input: &[String]) -> u64 {
     let parsed_ops: Vec<Ops> = parse_input(input);
 
     let mut num_cache: HashSet<u32> = HashSet::new();
-    let mut state_cache: HashSet<(Ops, Display)> = HashSet::new();
 
     let new_display = Display::new();
-    new_display.do_all_ops(&mut state_cache, &mut num_cache, &parsed_ops, None);
+    new_display.do_all_ops(&mut num_cache, &parsed_ops, None);
 
     num_cache.into_iter().sum::<u32>() as u64
 }
