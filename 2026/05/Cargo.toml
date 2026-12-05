@@ -1,0 +1,9 @@
+[package]
+edition = "2024"
+name = "Advent-of-Code-2026"
+version = "0.1.0"
+
+[dependencies]
+arrayvec = "0.7.9"
+itoa = "1.0.19"
+numtoa = "=1.0.1"
