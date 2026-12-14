@@ -81,9 +81,12 @@ impl Barcode {
             return 1; // no colors
         }
 
+        let mut pattern = Vec::with_capacity(middle.len());
+
         for i in 1..middle.len() {
-            let (pattern, end) = middle.split_at(i);
-            let mut pattern = pattern.to_vec();
+            let (pattern_src, end) = middle.split_at(i);
+            pattern.clear();
+            pattern.extend_from_slice(pattern_src);
 
             let pattern_is_valid = end.chunks(i).all(|chunk| {
                 let min_len = chunk.len().min(i);
