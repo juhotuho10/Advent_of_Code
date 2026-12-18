@@ -665,16 +665,6 @@ fn solution_2(input: &[String]) -> u64 {
     // TODO 5: maybe a single flat vec for all the points instead of vec<vec>
     // TODO 6: experiment with having multiple arrays, instead of one array of pipes / points
 
-    // like this:
-    // 0_1_0_1 # |
-    // 1_0_1_0 # -
-    // 1_1_0_0 # F
-    // 0_1_1_0 # 7
-    // 1_0_0_1 # L
-    // 0_0_1_1 # J
-    // 1_1_1_1 # .
-    // Credit to Andreasnl who I stole this idea from,
-
     let (mut grid, mut dot_set) = parse_input(input);
 
     grid.solve_obvious(&mut dot_set);
