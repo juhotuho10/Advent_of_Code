@@ -13,13 +13,13 @@ We now need to figure out the traces that are not obvious and the board should b
 */
 
 use std::{
-    collections::HashMap,
     fmt::{self, Write},
     fs::File,
     io::{BufRead, BufReader},
     time::Instant,
 };
 
+use ahash::{AHashMap, AHashSet};
 use arrayvec::ArrayVec;
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
@@ -94,6 +94,103 @@ impl Dir {
             Dir::Down => Dir::Up,
             Dir::Left => Dir::Right,
         }
+    }
+}
+
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+enum Spot {
+    OBS,
+    DOT(ArrayVec<Point, 6>),
+    Known(Point),
+}
+
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+enum Point {
+    UD = 2,
+    LR = 3,
+    DR = 5,
+    LD = 7,
+    UR = 11,
+    LU = 13,
+}
+
+impl Spot {
+    fn from_char(c: char) -> Self {
+        match c {
+            '.' => Self::DOT(ArrayVec::from([
+                Point::UD,
+                Point::LR,
+                Point::DR,
+                Point::LD,
+                Point::UR,
+                Point::LU,
+            ])),
+            '#' => Self::OBS,
+            '|' => Self::Known(Point::UD),
+            '-' => Self::Known(Point::LR),
+            'F' => Self::Known(Point::DR),
+            '7' => Self::Known(Point::LD),
+            'L' => Self::Known(Point::UR),
+            'J' => Self::Known(Point::LU),
+            _ => unreachable!(),
+        }
+    }
+
+    fn to_char(&self) -> char {
+        match self {
+            Self::OBS => '#',
+            Self::DOT(_) => '.',
+            Self::Known(point) => point.to_char(),
+        }
+    }
+}
+
+impl Point {
+    fn to_char(&self) -> char {
+        match self {
+            Self::UD => '│',
+            Self::LR => '─',
+            Self::DR => '┌',
+            Self::LD => '┐',
+            Self::UR => '└',
+            Self::LU => '┘',
+        }
+    }
+
+    fn is_up(&self) -> bool {
+        matches!(self, Self::LU | Self::UD | Self::UR)
+    }
+    fn is_right(&self) -> bool {
+        matches!(self, Self::UR | Self::DR | Self::LR)
+    }
+    fn is_down(&self) -> bool {
+        matches!(self, Self::DR | Self::LD | Self::UD)
+    }
+    fn is_left(&self) -> bool {
+        matches!(self, Self::LD | Self::LU | Self::LR)
+    }
+
+    fn dirs(&self) -> [Dir; 2] {
+        match self {
+            Point::UD => [Dir::Up, Dir::Down],
+            Point::LR => [Dir::Left, Dir::Right],
+            Point::DR => [Dir::Right, Dir::Down],
+            Point::LD => [Dir::Left, Dir::Down],
+            Point::UR => [Dir::Up, Dir::Right],
+            Point::LU => [Dir::Up, Dir::Left],
+        }
+    }
+}
+
+impl PartialEq<Dir> for Point {
+    fn eq(&self, other: &Dir) -> bool {
+        self.dirs().contains(other)
+    }
+}
+
+impl PartialEq<Point> for Dir {
+    fn eq(&self, other: &Point) -> bool {
+        other == self
     }
 }
 
@@ -223,60 +320,65 @@ impl Grid {
         }
     }
 
-    fn assign_id_to_pipes(&self) -> HashMap<Coord, Coord> {
+    fn assign_id_to_pipes(&self, dot_set: &AHashSet<Coord>) -> AHashMap<Coord, Coord> {
         // We don't want cycles in the pípes when we connect them, a good way to do this is to first ID each pipe segment uniquely
         // and make sure that we don't connect any pipe segment to it's own ID, this works up until we connec the last piece to itself to connect the whole trip
         // numbering every pipe individually would be pretty annoying, so we just ID each end of the pipe for convenience
         // when pipes are connected, we make sure that it inherets the ID
-        //
-        // TODO: iterate over each pipe, when we find end of a pipe, we assign ID to it and follow it to find the other end to ID, increment the ID
-        // if the pipe segment that we found alrady has ID, we can skip it
 
-        let mut pipe_id: HashMap<Coord, Coord> = HashMap::new();
-        let max_row = self.board.len() as u8;
-        let max_col: u8 = self.board[0].len() as u8;
+        let mut pipe_id: AHashMap<Coord, Coord> = AHashMap::new();
+        let dirs = ArrayVec::from([Dir::Up, Dir::Left, Dir::Down, Dir::Right]);
 
-        for row_i in 0..max_row {
-            for col_i in 0..max_col {
-                let mut current_coord = Coord { x: col_i, y: row_i };
-                if !pipe_id.contains_key(&current_coord)
-                    && let Some((first_coord, toward_dir)) =
-                        self.is_end_of_pipe(&current_coord, true)
-                {
-                    let origin_coord = current_coord;
-                    // found first end of pipe here
-                    //
-                    // follow pipe until the end of where it leads
-                    // we know which way is the end of the pipe and we go the opposite end
-                    // and just follow path that is opposite of where we came from at each step
+        for dot_coord in dot_set {
+            let Some(Spot::DOT(possible_dirs)) = self.get(dot_coord) else {
+                unreachable!()
+            };
+            let mut curr_dirs = dirs.clone();
 
-                    let mut prev_coord = current_coord;
-                    current_coord = first_coord;
-                    let mut from_dir = toward_dir.opposite();
+            curr_dirs.retain(|d| possible_dirs.iter().any(|p| p == d));
 
-                    loop {
-                        match self.get(&current_coord).unwrap() {
-                            Spot::DOT(_) => {
-                                // Here is the end of the other pipe
-                                pipe_id.insert(prev_coord, origin_coord);
-                                pipe_id.insert(origin_coord, prev_coord);
-                                break;
-                            }
-                            Spot::Known(point) => {
-                                // figure out the next place to go to
-                                let possible_dirs = point.dirs();
-                                let next_dir = if from_dir == possible_dirs[0] {
-                                    possible_dirs[1]
-                                } else {
-                                    possible_dirs[0]
-                                };
-                                let next_coord_diff = next_dir.coord_diff();
-                                prev_coord = current_coord;
-                                current_coord = current_coord.apply_diff(next_coord_diff);
-                                from_dir = next_dir.opposite();
-                            }
-                            Spot::OBS => unreachable!(),
+            let possible_pipe_coords: ArrayVec<(Coord, Dir), 4> = curr_dirs
+                .into_iter()
+                .map(|d| (dot_coord.apply_diff(d.coord_diff()), d))
+                .collect();
+
+            for (mut current_coord, into_pipe_dir) in possible_pipe_coords {
+                if !matches!(self.get(&current_coord), Some(Spot::Known(_))) {
+                    continue;
+                }
+
+                // found first end of pipe here
+                //
+                // follow pipe until the end of where it leads
+                // we know which way is the end of the pipe and we go the opposite end
+                // and just follow path that is opposite of where we came from at each step
+                let origin_coord = current_coord;
+
+                let mut prev_coord: Coord = current_coord;
+                let mut from_dir = into_pipe_dir.opposite();
+
+                loop {
+                    match self.get(&current_coord).unwrap() {
+                        Spot::DOT(_) => {
+                            // Here is the end of the other pipe
+                            pipe_id.insert(prev_coord, origin_coord);
+                            pipe_id.insert(origin_coord, prev_coord);
+                            break;
                         }
+                        Spot::Known(point) => {
+                            // figure out the next place to go to
+                            let possible_dirs = point.dirs();
+                            let next_dir = if from_dir == possible_dirs[0] {
+                                possible_dirs[1]
+                            } else {
+                                possible_dirs[0]
+                            };
+                            let next_coord_diff = next_dir.coord_diff();
+                            prev_coord = current_coord;
+                            current_coord = current_coord.apply_diff(next_coord_diff);
+                            from_dir = next_dir.opposite();
+                        }
+                        Spot::OBS => unreachable!(),
                     }
                 }
             }
@@ -285,38 +387,38 @@ impl Grid {
         pipe_id
     }
 
-    fn solve_obvious(&mut self) -> bool {
-        let max_row = self.board.len() as u8;
-        let max_col = self.board[0].len() as u8;
-
+    fn solve_obvious(&mut self, dot_set: &mut AHashSet<Coord>) -> bool {
         let mut found_constraint = true;
         let mut changed = false;
 
+        let mut coords_to_remove: ArrayVec<Coord, 10_000> = ArrayVec::new();
+
         while found_constraint {
             found_constraint = false;
-            for row_i in 0..max_row {
-                for col_i in 0..max_col {
-                    let current_coord = Coord { x: col_i, y: row_i };
+            for current_coord in dot_set.iter() {
+                let Some(Spot::DOT(mut possible_dirs)) = self.get(&current_coord) else {
+                    unreachable!("should be a dot");
+                };
 
-                    let Some(Spot::DOT(mut possible_dirs)) = self.get(&current_coord) else {
-                        continue;
-                    };
+                self.propagate_wall_constraint(&current_coord, &mut possible_dirs);
 
-                    self.propagate_wall_constraint(&current_coord, &mut possible_dirs);
-
-                    let point = self.get_mut(&current_coord).unwrap();
-                    if possible_dirs.len() == 1 {
-                        *point = Spot::Known(possible_dirs[0]);
-                        found_constraint = true;
-                        changed = true;
-                    } else {
-                        assert!(matches!(point, Spot::DOT(_)));
-                        *point = Spot::DOT(possible_dirs);
-                    }
+                let point = self.get_mut(&current_coord).unwrap();
+                if possible_dirs.len() == 1 {
+                    coords_to_remove.push(*current_coord);
+                    *point = Spot::Known(possible_dirs[0]);
+                    found_constraint = true;
+                    changed = true;
+                } else {
+                    assert!(matches!(point, Spot::DOT(_)));
+                    *point = Spot::DOT(possible_dirs);
                 }
             }
-        }
 
+            for c in &coords_to_remove {
+                dot_set.remove(c);
+            }
+            coords_to_remove.clear();
+        }
         changed
     }
 
@@ -378,7 +480,7 @@ impl Grid {
         assert!(!possible_dirs.is_empty());
     }
 
-    fn propagate_connection_to_self_contraint(&mut self, pipe_connections: HashMap<Coord, Coord>) {
+    fn propagate_connection_to_self_contraint(&mut self, pipe_connections: AHashMap<Coord, Coord>) {
         fn next_next_diff(dir: Dir) -> [((i8, i8), Dir); 3] {
             // diff and where the pipe in the diff needs to be facing
             // in order to connect
@@ -455,103 +557,6 @@ impl Grid {
     }
 }
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
-enum Spot {
-    OBS,
-    DOT(ArrayVec<Point, 6>),
-    Known(Point),
-}
-
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
-enum Point {
-    UD = 2,
-    LR = 3,
-    DR = 5,
-    LD = 7,
-    UR = 11,
-    LU = 13,
-}
-
-impl Spot {
-    fn from_char(c: char) -> Self {
-        match c {
-            '.' => Self::DOT(ArrayVec::from([
-                Point::UD,
-                Point::LR,
-                Point::DR,
-                Point::LD,
-                Point::UR,
-                Point::LU,
-            ])),
-            '#' => Self::OBS,
-            '|' => Self::Known(Point::UD),
-            '-' => Self::Known(Point::LR),
-            'F' => Self::Known(Point::DR),
-            '7' => Self::Known(Point::LD),
-            'L' => Self::Known(Point::UR),
-            'J' => Self::Known(Point::LU),
-            _ => unreachable!(),
-        }
-    }
-
-    fn to_char(&self) -> char {
-        match self {
-            Self::OBS => '#',
-            Self::DOT(_) => '.',
-            Self::Known(point) => point.to_char(),
-        }
-    }
-}
-
-impl Point {
-    fn to_char(&self) -> char {
-        match self {
-            Self::UD => '│',
-            Self::LR => '─',
-            Self::DR => '┌',
-            Self::LD => '┐',
-            Self::UR => '└',
-            Self::LU => '┘',
-        }
-    }
-
-    fn is_up(&self) -> bool {
-        matches!(self, Self::LU | Self::UD | Self::UR)
-    }
-    fn is_right(&self) -> bool {
-        matches!(self, Self::UR | Self::DR | Self::LR)
-    }
-    fn is_down(&self) -> bool {
-        matches!(self, Self::DR | Self::LD | Self::UD)
-    }
-    fn is_left(&self) -> bool {
-        matches!(self, Self::LD | Self::LU | Self::LR)
-    }
-
-    fn dirs(&self) -> [Dir; 2] {
-        match self {
-            Point::UD => [Dir::Up, Dir::Down],
-            Point::LR => [Dir::Left, Dir::Right],
-            Point::DR => [Dir::Right, Dir::Down],
-            Point::LD => [Dir::Left, Dir::Down],
-            Point::UR => [Dir::Up, Dir::Right],
-            Point::LU => [Dir::Up, Dir::Left],
-        }
-    }
-}
-
-impl PartialEq<Dir> for Point {
-    fn eq(&self, other: &Dir) -> bool {
-        self.dirs().contains(other)
-    }
-}
-
-impl PartialEq<Point> for Dir {
-    fn eq(&self, other: &Point) -> bool {
-        other == self
-    }
-}
-
 fn main() {
     let my_input = read_file("my_input.txt");
 
@@ -590,19 +595,19 @@ fn part_2(_my_input: &[String]) {
 }
 
 fn solution_1(input: &[String]) -> u64 {
-    let mut grid = parse_input(input);
+    let (mut grid, mut dot_set) = parse_input(input);
 
-    grid.solve_obvious();
-
-    println!("{grid}");
+    grid.solve_obvious(&mut dot_set);
 
     grid.full_cost()
 }
 
 fn solution_2(input: &[String]) -> u64 {
-    // TODO: clean up this mess and have it do the loop while it keeps finding new connections
-    // TODO 2: Keep track of thee remaining dots throughout the code instead of doing a "bruteforce" blind search for empty spaces, and use that to advantage
     // TODO 3: instead of having enum of dirs with cost attached to them, I should have enum of dirs with a truth table of where they can connect using && and || instructions,
+    // TODO 4: maybe a hashset with cheap iteration and cheap removal?? (vec hashset combo)
+    // TODO 5: maybe a single flat vec for all the points instead of vec<vec>
+    // TODO 6: experiment with having multiple arrays, instead of one array of pipes / points
+
     // like this:
     // 0_1_0_1 # |
     // 1_0_1_0 # -
@@ -611,38 +616,44 @@ fn solution_2(input: &[String]) -> u64 {
     // 1_0_0_1 # L
     // 0_0_1_1 # J
     // 1_1_1_1 # .
-    // Credit to the guy who Andreasnl who I stole this idea from,
+    // Credit to Andreasnl who I stole this idea from,
 
-    let mut grid = parse_input(input);
+    let (mut grid, mut dot_set) = parse_input(input);
 
-    grid.solve_obvious();
+    grid.solve_obvious(&mut dot_set);
 
     let mut changed = true;
     while changed {
-        let pipe_connections = grid.assign_id_to_pipes();
+        let pipe_connections = grid.assign_id_to_pipes(&dot_set);
 
         grid.propagate_connection_to_self_contraint(pipe_connections);
 
-        changed = grid.solve_obvious();
+        changed = grid.solve_obvious(&mut dot_set);
     }
 
     grid.full_cost()
 }
 
-fn parse_input(input: &[String]) -> Grid {
-    let mut grid_vec: Vec<Vec<Spot>> = vec![];
+fn parse_input(input: &[String]) -> (Grid, AHashSet<Coord>) {
+    let mut grid_vec: Vec<Vec<Spot>> = Vec::with_capacity(140);
+    let mut dots_set: AHashSet<Coord> = AHashSet::with_capacity(15_000);
 
-    for row in input {
-        let mut row_vec = vec![];
-        for c in row.chars() {
+    for (row_i, row) in input.iter().enumerate() {
+        let mut row_vec = Vec::with_capacity(140);
+        for (col_i, c) in row.char_indices() {
             let point = Spot::from_char(c);
+            if matches!(point, Spot::DOT(_)) {
+                dots_set.insert(Coord {
+                    x: col_i as u8,
+                    y: row_i as u8,
+                });
+            }
             row_vec.push(point);
         }
-
         grid_vec.push(row_vec);
     }
 
-    Grid { board: grid_vec }
+    (Grid { board: grid_vec }, dots_set)
 }
 
 fn read_file(file_name: &str) -> Vec<String> {
