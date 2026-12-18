@@ -16,6 +16,7 @@ use std::{
     fmt::{self, Write},
     fs::File,
     io::{BufRead, BufReader},
+    ops::{BitAnd, BitOr, BitXor},
     time::Instant,
 };
 
@@ -59,12 +60,15 @@ impl Coord {
     }
 }
 
+// Use bitflags to represent directions
+// Credit to Andreasnl who I stole this idea from,
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 enum Dir {
-    Up,
-    Right,
-    Down,
-    Left,
+    Up = 0b1000,
+    Right = 0b0100,
+    Down = 0b0010,
+    Left = 0b0001,
 }
 
 impl Dir {
@@ -95,6 +99,22 @@ impl Dir {
             Dir::Left => Dir::Right,
         }
     }
+
+    const fn or(self, other: Self) -> u8 {
+        self as u8 | other as u8
+    }
+}
+
+impl From<u8> for Dir {
+    fn from(value: u8) -> Self {
+        match value {
+            0b1000 => Dir::Up,
+            0b0100 => Dir::Right,
+            0b0010 => Dir::Down,
+            0b0001 => Dir::Left,
+            _ => unreachable!(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
@@ -102,16 +122,6 @@ enum Spot {
     OBS,
     DOT(ArrayVec<Point, 6>),
     Known(Point),
-}
-
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
-enum Point {
-    UD = 2,
-    LR = 3,
-    DR = 5,
-    LD = 7,
-    UR = 11,
-    LU = 13,
 }
 
 impl Spot {
@@ -145,6 +155,21 @@ impl Spot {
     }
 }
 
+// Up    = 0b1000,
+// Right = 0b0100,
+// Down  = 0b0010,
+// Left  = 0b0001,
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+enum Point {
+    UD = Dir::Up.or(Dir::Down),
+    LR = Dir::Left.or(Dir::Right),
+    DR = Dir::Down.or(Dir::Right),
+    LD = Dir::Left.or(Dir::Down),
+    UR = Dir::Up.or(Dir::Right),
+    LU = Dir::Up.or(Dir::Left),
+}
+
 impl Point {
     fn to_char(&self) -> char {
         match self {
@@ -157,41 +182,77 @@ impl Point {
         }
     }
 
-    fn is_up(&self) -> bool {
-        matches!(self, Self::LU | Self::UD | Self::UR)
+    fn is_up(self) -> bool {
+        self & Dir::Up
     }
-    fn is_right(&self) -> bool {
-        matches!(self, Self::UR | Self::DR | Self::LR)
+    fn is_right(self) -> bool {
+        self & Dir::Right
     }
-    fn is_down(&self) -> bool {
-        matches!(self, Self::DR | Self::LD | Self::UD)
+    fn is_down(self) -> bool {
+        self & Dir::Down
     }
-    fn is_left(&self) -> bool {
-        matches!(self, Self::LD | Self::LU | Self::LR)
+    fn is_left(self) -> bool {
+        self & Dir::Left
     }
 
-    fn dirs(&self) -> [Dir; 2] {
+    fn cost(&self) -> u8 {
         match self {
-            Point::UD => [Dir::Up, Dir::Down],
-            Point::LR => [Dir::Left, Dir::Right],
-            Point::DR => [Dir::Right, Dir::Down],
-            Point::LD => [Dir::Left, Dir::Down],
-            Point::UR => [Dir::Up, Dir::Right],
-            Point::LU => [Dir::Up, Dir::Left],
+            Point::UD => 2,
+            Point::LR => 3,
+            Point::DR => 5,
+            Point::LD => 7,
+            Point::UR => 11,
+            Point::LU => 13,
         }
     }
 }
 
-impl PartialEq<Dir> for Point {
-    fn eq(&self, other: &Dir) -> bool {
-        self.dirs().contains(other)
-    }
+trait FaceEachOther<Rhs> {
+    fn face_each_other(self, rhs: Rhs) -> bool;
 }
 
-impl PartialEq<Point> for Dir {
-    fn eq(&self, other: &Point) -> bool {
-        other == self
-    }
+macro_rules! impl_mask_ops {
+    // operations for making bit handling a little easier
+    // we can add directions together dir::up | dir::down == Point::UD
+    // we can check directions Point::UD & dir::down == dir::down
+    // and get opposite directions Point::UD ^ dir::down == dir::up
+    ($($lhs:ty, $rhs:ty;)*) => {
+        $(
+            impl BitOr<$rhs> for $lhs {
+                type Output = u8;
+                fn bitor(self, rhs: $rhs) -> u8 {
+                    self as u8 | rhs as u8
+                }
+            }
+
+            impl BitAnd<$rhs> for $lhs {
+                type Output = bool;
+                fn bitand(self, rhs: $rhs) -> bool {
+                    self as u8 & rhs as u8 != 0
+                }
+            }
+
+            impl BitXor<$rhs> for $lhs {
+                type Output = u8;
+                fn bitxor(self, rhs: $rhs) -> u8 {
+                    self as u8 ^ rhs as u8
+                }
+            }
+
+            impl FaceEachOther<$rhs> for $lhs {
+                fn face_each_other(self, rhs: $rhs) -> bool {
+                    self & rhs
+                }
+            }
+        )*
+    };
+}
+
+impl_mask_ops! {
+    Dir, Dir;
+    Dir, Point;
+    Point, Dir;
+    Point, Point;
 }
 
 #[derive(Debug, Clone)]
@@ -256,7 +317,7 @@ impl Grid {
             None => 0,
             Some(Spot::OBS) => 0,
             Some(Spot::DOT(_)) => 0,
-            Some(Spot::Known(point)) => point as u32 * coord.cost(),
+            Some(Spot::Known(point)) => point.cost() as u32 * coord.cost(),
         }
     }
 
@@ -335,7 +396,7 @@ impl Grid {
             };
             let mut curr_dirs = dirs.clone();
 
-            curr_dirs.retain(|d| possible_dirs.iter().any(|p| p == d));
+            curr_dirs.retain(|d| possible_dirs.iter().any(|p| p.face_each_other(*d)));
 
             let possible_pipe_coords: ArrayVec<(Coord, Dir), 4> = curr_dirs
                 .into_iter()
@@ -367,12 +428,8 @@ impl Grid {
                         }
                         Spot::Known(point) => {
                             // figure out the next place to go to
-                            let possible_dirs = point.dirs();
-                            let next_dir = if from_dir == possible_dirs[0] {
-                                possible_dirs[1]
-                            } else {
-                                possible_dirs[0]
-                            };
+                            let next_dir = Dir::from(point ^ from_dir);
+
                             let next_coord_diff = next_dir.coord_diff();
                             prev_coord = current_coord;
                             current_coord = current_coord.apply_diff(next_coord_diff);
@@ -515,7 +572,9 @@ impl Grid {
 
             // Only check dirs that are not inward to the pipe since we want to check where the pipe can connect to
             // and dirs that are available for connection
-            dirs.retain(|d| possible_dirs.iter().any(|p| p == d) && *d != in_to_pipe_dir);
+            dirs.retain(|d| {
+                possible_dirs.iter().any(|p| p.face_each_other(*d)) && *d != in_to_pipe_dir
+            });
 
             // possible dirs that we can go
             // check the next block from each dir,
@@ -541,14 +600,13 @@ impl Grid {
                             unreachable!()
                         };
 
-                        let point_dir = point.dirs();
-                        let point_facing_the_coord = point_dir.into_iter().any(|p| p == facing_dir);
+                        let point_facing_the_coord = point.face_each_other(facing_dir);
                         if point_facing_the_coord {
                             let Spot::DOT(possible_dirs) = self.get_mut(&out_coord).unwrap() else {
                                 unreachable!()
                             };
 
-                            possible_dirs.retain(|p_d| p_d != d);
+                            possible_dirs.retain(|p_d| !(p_d.face_each_other(*d)));
                         }
                     }
                 }
@@ -603,7 +661,6 @@ fn solution_1(input: &[String]) -> u64 {
 }
 
 fn solution_2(input: &[String]) -> u64 {
-    // TODO 3: instead of having enum of dirs with cost attached to them, I should have enum of dirs with a truth table of where they can connect using && and || instructions,
     // TODO 4: maybe a hashset with cheap iteration and cheap removal?? (vec hashset combo)
     // TODO 5: maybe a single flat vec for all the points instead of vec<vec>
     // TODO 6: experiment with having multiple arrays, instead of one array of pipes / points
