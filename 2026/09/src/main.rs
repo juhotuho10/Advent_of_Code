@@ -257,12 +257,13 @@ impl_mask_ops! {
 
 #[derive(Debug, Clone)]
 struct Grid {
-    board: Vec<Vec<Spot>>,
+    board: Vec<Spot>,
+    x_len: u8,
 }
 
 impl fmt::Display for Grid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for row in &self.board {
+        for row in self.board.chunks(self.x_len as usize) {
             for point in row {
                 f.write_char(point.to_char())?;
             }
@@ -274,18 +275,19 @@ impl fmt::Display for Grid {
 
 impl Grid {
     fn get(&self, coord: &Coord) -> Option<Spot> {
-        self.board
-            .get(coord.y as usize)
-            .map(|row| row.get(coord.x as usize))
-            .flatten()
-            .cloned()
+        if coord.x >= self.x_len {
+            return None;
+        }
+        let index: usize = coord.y as usize * self.x_len as usize + coord.x as usize;
+        self.board.get(index).cloned()
     }
 
     fn get_mut(&mut self, coord: &Coord) -> Option<&mut Spot> {
-        self.board
-            .get_mut(coord.y as usize)
-            .map(|row| row.get_mut(coord.x as usize))
-            .flatten()
+        if coord.x >= self.x_len {
+            return None;
+        }
+        let index: usize = coord.y as usize * self.x_len as usize + coord.x as usize;
+        self.board.get_mut(index)
     }
 
     fn display_window(&self, center: Coord) -> String {
@@ -322,11 +324,9 @@ impl Grid {
     }
 
     fn full_cost(&self) -> u64 {
-        let max_row = self.board.len() as u8;
-        let max_col = self.board[0].len() as u8;
         let mut cost: u64 = 0;
-        for row_i in 0..max_row {
-            for col_i in 0..max_col {
+        for row_i in 0..self.x_len {
+            for col_i in 0..self.x_len {
                 let current_coord = Coord { x: col_i, y: row_i };
                 cost += self.coord_cost(&current_coord) as u64;
             }
@@ -662,7 +662,6 @@ fn solution_1(input: &[String]) -> u64 {
 
 fn solution_2(input: &[String]) -> u64 {
     // TODO 4: maybe a hashset with cheap iteration and cheap removal?? (vec hashset combo)
-    // TODO 5: maybe a single flat vec for all the points instead of vec<vec>
     // TODO 6: experiment with having multiple arrays, instead of one array of pipes / points
 
     let (mut grid, mut dot_set) = parse_input(input);
@@ -682,11 +681,12 @@ fn solution_2(input: &[String]) -> u64 {
 }
 
 fn parse_input(input: &[String]) -> (Grid, AHashSet<Coord>) {
-    let mut grid_vec: Vec<Vec<Spot>> = Vec::with_capacity(140);
-    let mut dots_set: AHashSet<Coord> = AHashSet::with_capacity(15_000);
+    assert_eq!(input.len(), input[0].len());
+    let size = input.len();
+    let mut grid_vec: Vec<Spot> = Vec::with_capacity(size * size);
+    let mut dots_set: AHashSet<Coord> = AHashSet::with_capacity(size * size);
 
     for (row_i, row) in input.iter().enumerate() {
-        let mut row_vec = Vec::with_capacity(140);
         for (col_i, c) in row.char_indices() {
             let point = Spot::from_char(c);
             if matches!(point, Spot::DOT(_)) {
@@ -695,12 +695,17 @@ fn parse_input(input: &[String]) -> (Grid, AHashSet<Coord>) {
                     y: row_i as u8,
                 });
             }
-            row_vec.push(point);
+            grid_vec.push(point);
         }
-        grid_vec.push(row_vec);
     }
 
-    (Grid { board: grid_vec }, dots_set)
+    (
+        Grid {
+            board: grid_vec,
+            x_len: size as u8,
+        },
+        dots_set,
+    )
 }
 
 fn read_file(file_name: &str) -> Vec<String> {
