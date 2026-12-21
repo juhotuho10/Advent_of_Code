@@ -1,0 +1,7 @@
+[package]
+edition = "2024"
+name = "Advent-of-Code-2026"
+version = "0.1.0"
+
+[dependencies]
+ascii = "1.1.0"
