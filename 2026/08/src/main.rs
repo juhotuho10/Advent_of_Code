@@ -30,7 +30,7 @@ use std::{
     time::Instant,
 };
 
-use ascii::AsciiString;
+use ascii::{AsciiChar, AsciiString};
 
 struct Password {
     seed: AsciiString,
@@ -39,12 +39,12 @@ struct Password {
 }
 
 impl Password {
-    fn solve_password(mut self) -> String {
-        let mut take_len_for_next = 1;
-        let mut cumulative_password_start_i = 0;
-        let mut cumulative_password_end_i = 1;
-        let mut pw_len = self.seed.len();
-
+    fn solve_previous_location(
+        &self,
+        mut password_start_i: usize,
+        mut reverse: bool,
+        locations_back: usize,
+    ) -> (usize, bool, usize) {
         // first figure out what index range the password needs
 
         // then start generating the password until we get to that range
@@ -53,35 +53,66 @@ impl Password {
 
         // get to the point where the next generation would get us tha password
 
-        while pw_len < (self.target_start + self.target_len) {
-            pw_len += take_len_for_next;
-            cumulative_password_start_i += 1;
-            cumulative_password_end_i += 2;
+        // and repeat this multiple times so that we map the range back to the original location
 
-            take_len_for_next += 1
-        }
+        let mut remaining = locations_back;
+        let generations = loop {
+            let password_end = password_start_i + self.target_len;
+            if password_end <= self.seed.len() {
+                break 0;
+            }
 
-        while pw_len != self.target_start + self.target_len {
-            pw_len -= 1;
-            cumulative_password_start_i += 1;
-        }
+            let mut generation = 0;
+            let mut old_len = self.seed.len();
+            let mut new_len = old_len;
 
-        let password_start_i = cumulative_password_start_i;
-        let password_end_i = password_start_i + self.target_len;
+            while new_len < password_end {
+                old_len = new_len;
+                generation += 1;
+                new_len += generation;
+            }
 
-        for i in 0..password_start_i {
+            if remaining == 0 || password_start_i < old_len {
+                break generation;
+            }
+
+            let offset = password_start_i - old_len;
+            password_start_i = (generation - 1) + (generation - offset - self.target_len);
+            reverse = !reverse;
+            remaining -= 1;
+        };
+
+        (password_start_i, reverse, generations)
+    }
+
+    fn solve_password(self) -> String {
+        let locations_back = 3;
+        let (password_start_i, reverse, generations) =
+            self.solve_previous_location(self.target_start - 1, false, locations_back);
+
+        //dbg!(password_start_i);
+
+        let mut buf: Vec<AsciiChar> = self.seed.as_slice().to_vec();
+
+        for i in 0..generations {
             let count = i + 1;
-            let new_chars_slice: AsciiString =
-                self.seed.as_slice()[i..(i + count)].iter().rev().collect();
-            self.seed.extend(new_chars_slice.into_iter());
-            dbg!(self.seed.len());
+            let old_len = buf.len();
+            buf.extend_from_within(i..i + count);
+            buf[old_len..].reverse();
         }
 
-        self.seed.as_slice()[password_start_i..password_end_i]
-            .iter()
-            .rev()
-            .collect::<AsciiString>()
-            .to_string()
+        if reverse {
+            buf[password_start_i..(password_start_i + self.target_len)]
+                .iter()
+                .rev()
+                .collect::<AsciiString>()
+                .to_string()
+        } else {
+            buf[password_start_i..(password_start_i + self.target_len)]
+                .iter()
+                .collect::<AsciiString>()
+                .to_string()
+        }
     }
 }
 
@@ -102,7 +133,7 @@ fn part_1(_my_input: &[String]) {
 
     let start = Instant::now();
     let solution_1 = solution_1(_my_input);
-    let elapsed = start.elapsed().as_micros();
+    let elapsed: u128 = start.elapsed().as_micros();
     println!("Time to solve problem 1: {elapsed}µs");
     dbg!(solution_1);
 }
