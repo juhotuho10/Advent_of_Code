@@ -173,16 +173,20 @@ impl Shelter {
     fn combined_a_star(self) -> u64 {
         let locations: ArrayVec<Coord, 16> = self.robot_starts.clone();
         let initial_estimate = self.estimate_group(&locations);
-        let mut queue: BinaryHeap<Reverse<((u16, u16), ArrayVec<Coord, 16>)>> =
-            BinaryHeap::from([Reverse(((initial_estimate, 0), locations.clone()))]);
+        let mut queue: BinaryHeap<Reverse<((u16, u16), (i8, i8), ArrayVec<Coord, 16>)>> =
+            BinaryHeap::from([Reverse(((initial_estimate, 0), (0, 0), locations.clone()))]);
         let possible_dirs: [(i8, i8); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
         let mut visited: HashMap<ArrayVec<Coord, 16>, u16> = HashMap::from([(locations, 0)]);
         let mut curr_coords: ArrayVec<Coord, 16>;
 
         let mut possible_new_coords: ArrayVec<Coord, 16>;
         let mut new_tiles: ArrayVec<Tile, 16>;
-        while let Some(Reverse(((_, actual), coords))) = queue.pop() {
+        while let Some(Reverse(((_, actual), from, coords))) = queue.pop() {
             for diff in possible_dirs {
+                if diff == from {
+                    continue;
+                }
+
                 curr_coords = coords.clone();
 
                 {
@@ -223,7 +227,12 @@ impl Shelter {
                     return new_actual as u64;
                 }
 
-                queue.push(Reverse(((new_total, new_actual), curr_coords.clone())));
+                let from = (-diff.0, -diff.1);
+                queue.push(Reverse((
+                    (new_total, new_actual),
+                    from,
+                    curr_coords.clone(),
+                )));
             }
         }
 
