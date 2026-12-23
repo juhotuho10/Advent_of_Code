@@ -16,11 +16,13 @@ use arrayvec::ArrayVec;
 
 use std::{
     cmp::Reverse,
-    collections::{BinaryHeap, HashMap},
+    collections::BinaryHeap,
     fs::File,
     io::{BufRead, BufReader},
     time::Instant,
 };
+
+use ahash::AHashMap;
 
 fn main() {
     let my_input = read_file("my_input.txt");
@@ -55,16 +57,6 @@ struct Coord {
     y: u8,
 }
 impl Coord {
-    fn from_usize(x: usize, y: usize) -> Self {
-        Coord {
-            x: x as u8,
-            y: y as u8,
-        }
-    }
-
-    fn dist(self, other: Coord) -> u16 {
-        (self.x.abs_diff(other.x) as u16) + (self.y.abs_diff(other.y) as u16)
-    }
     fn apply_diff(&self, diff: (i8, i8)) -> Self {
         Coord {
             x: (self.x as i8 + diff.0) as u8,
@@ -75,21 +67,29 @@ impl Coord {
 
 #[derive(Debug, Clone)]
 struct Shelter {
-    tiles: Vec<Vec<Tile>>,
+    tiles: Vec<Vec<(Tile, u8)>>,
     robot_starts: ArrayVec<Coord, 16>,
     shelters: Vec<Coord>,
 }
 
 impl Shelter {
-    fn get_tile(&self, Coord { x, y }: Coord) -> Tile {
+    fn get_tile(&self, Coord { x, y }: Coord) -> (Tile, u8) {
         self.tiles[y as usize][x as usize]
+    }
+
+    fn get_mut_tile(&mut self, Coord { x, y }: Coord) -> &mut (Tile, u8) {
+        self.tiles
+            .get_mut(y as usize)
+            .unwrap()
+            .get_mut(x as usize)
+            .unwrap()
     }
     fn parse(input: &[String]) -> Self {
         let mut tiles = vec![];
         let mut robot_starts: ArrayVec<Coord, 16> = ArrayVec::new();
         let mut shelters = vec![];
         for (y, line) in input.iter().enumerate() {
-            let mut row_tiles: Vec<Tile> = vec![];
+            let mut row_tiles: Vec<(Tile, u8)> = vec![];
             for (x, c) in line.char_indices() {
                 let new_tile = match c {
                     'S' => {
@@ -112,7 +112,7 @@ impl Shelter {
                     c => Tile::from_char(c),
                 };
 
-                row_tiles.push(new_tile);
+                row_tiles.push((new_tile, u8::MAX));
             }
 
             tiles.push(row_tiles);
@@ -126,22 +126,22 @@ impl Shelter {
         }
     }
 
-    fn a_star(&self, start: Coord, end: Coord) -> u64 {
-        let initial_estimate = start.dist(end);
+    fn a_star(&self, start: Coord) -> u64 {
+        let initial_estimate = self.get_tile(start).1 as u16;
         let mut queue: BinaryHeap<Reverse<((u16, u16), Coord)>> =
             BinaryHeap::from([Reverse(((initial_estimate, 0), start))]);
         let possible_dirs: [(i8, i8); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
-        let mut visited: HashMap<Coord, u16> = HashMap::from([(start, 0)]);
+        let mut visited: AHashMap<Coord, u16> = AHashMap::from([(start, 0)]);
 
         while let Some(Reverse(((_, actual), coord))) = queue.pop() {
             for diff in possible_dirs {
                 let new_coords: Coord = coord.apply_diff(diff);
 
                 let new_actual = actual + 1;
-
-                match self.get_tile(new_coords) {
+                let (new_tile, estimate) = self.get_tile(new_coords);
+                match new_tile {
                     Tile::Path => {
-                        let new_estimate = new_coords.dist(end);
+                        let new_estimate = estimate as u16;
                         let new_total = new_actual + new_estimate;
 
                         let old_cost = visited.entry(new_coords).or_insert(u16::MAX);
@@ -160,40 +160,49 @@ impl Shelter {
         unreachable!("no path found")
     }
 
-    fn estimate_group(&self, locations: &[Coord]) -> u16 {
-        assert!(!locations.is_empty());
-        locations
-            .iter()
-            .zip(self.shelters.iter())
-            .map(|(location, shelter)| location.dist(*shelter))
-            .max()
-            .unwrap()
+    fn map_estimates(&mut self) {
+        let mut queue: Vec<(Coord, u8)> = self.shelters.iter().cloned().map(|c| (c, 0)).collect();
+
+        let possible_dirs: [(i8, i8); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+
+        while let Some((coord, cost)) = queue.pop() {
+            let curr_tile = self.get_mut_tile(coord);
+            if !matches!(curr_tile.0, Tile::Path | Tile::Shelter) || curr_tile.1 < cost {
+                continue;
+            }
+
+            curr_tile.1 = cost;
+
+            for dir in possible_dirs {
+                let next_coord = coord.apply_diff(dir);
+                queue.push((next_coord, cost + 1));
+            }
+        }
     }
 
     fn combined_a_star(self) -> u64 {
         let locations: ArrayVec<Coord, 16> = self.robot_starts.clone();
-        let initial_estimate = self.estimate_group(&locations);
-        let mut queue: BinaryHeap<Reverse<((u16, u16), (i8, i8), ArrayVec<Coord, 16>)>> =
-            BinaryHeap::from([Reverse(((initial_estimate, 0), (0, 0), locations.clone()))]);
+        let initial_estimate = locations.iter().map(|c| self.get_tile(*c).1).max().unwrap() as u16;
+        let mut queue: BinaryHeap<Reverse<((u16, u16), ArrayVec<Coord, 16>)>> =
+            BinaryHeap::with_capacity(10000);
+
+        queue.push(Reverse(((initial_estimate, 0), locations.clone())));
+
         let possible_dirs: [(i8, i8); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
-        let mut visited: HashMap<ArrayVec<Coord, 16>, u16> = HashMap::from([(locations, 0)]);
+        let mut visited: AHashMap<ArrayVec<Coord, 16>, u16> = AHashMap::from([(locations, 0)]);
         let mut curr_coords: ArrayVec<Coord, 16>;
 
         let mut possible_new_coords: ArrayVec<Coord, 16>;
-        let mut new_tiles: ArrayVec<Tile, 16>;
-        while let Some(Reverse(((_, actual), from, coords))) = queue.pop() {
+        let mut new_tiles: ArrayVec<(Tile, u8), 16>;
+        while let Some(Reverse(((_, actual), coords))) = queue.pop() {
             for diff in possible_dirs {
-                if diff == from {
-                    continue;
-                }
-
                 curr_coords = coords.clone();
 
                 {
                     possible_new_coords = curr_coords.iter().map(|c| c.apply_diff(diff)).collect();
 
                     for (c, n_c) in curr_coords.iter_mut().zip(possible_new_coords.iter()) {
-                        match self.get_tile(*n_c) {
+                        match self.get_tile(*n_c).0 {
                             Tile::Path | Tile::Shelter => {
                                 *c = *n_c;
                             }
@@ -204,35 +213,31 @@ impl Shelter {
                 }
 
                 new_tiles = curr_coords.iter().map(|c| self.get_tile(*c)).collect();
+
                 let new_actual = actual + 1;
 
-                let new_estimate = self.estimate_group(&curr_coords);
+                let new_estimate = new_tiles.iter().map(|(_, e)| *e).max().unwrap() as u16;
 
                 let new_total = new_actual + new_estimate;
 
                 match visited.get_mut(&curr_coords) {
                     Some(old_cost) => {
-                        if *old_cost <= new_total {
+                        if *old_cost <= new_actual {
                             continue;
                         }
 
-                        *old_cost = new_total;
+                        *old_cost = new_actual;
                     }
                     None => {
-                        visited.insert(curr_coords.clone(), new_total);
+                        visited.insert(curr_coords.clone(), new_actual);
                     }
                 }
 
-                if new_tiles.iter().all(|t| *t == Tile::Shelter) {
+                if new_tiles.iter().all(|(t, _)| *t == Tile::Shelter) {
                     return new_actual as u64;
                 }
 
-                let from = (-diff.0, -diff.1);
-                queue.push(Reverse((
-                    (new_total, new_actual),
-                    from,
-                    curr_coords.clone(),
-                )));
+                queue.push(Reverse(((new_total, new_actual), curr_coords.clone())));
             }
         }
 
@@ -241,8 +246,8 @@ impl Shelter {
 
     fn solve_robots(self) -> u64 {
         let mut total = 0;
-        for (start, end) in self.robot_starts.iter().zip(self.shelters.iter()) {
-            total += self.a_star(*start, *end);
+        for start in self.robot_starts.iter() {
+            total += self.a_star(*start);
         }
 
         total
@@ -281,6 +286,7 @@ fn part_2(_my_input: &[String]) {
 
 fn solution_1(input: &[String]) -> u64 {
     let parsed_shelters = parse_input(input);
+
     parsed_shelters
         .into_iter()
         .map(Shelter::solve_robots)
@@ -288,7 +294,10 @@ fn solution_1(input: &[String]) -> u64 {
 }
 
 fn solution_2(input: &[String]) -> u64 {
-    let parsed_shelters = parse_input(input);
+    let mut parsed_shelters = parse_input(input);
+    for s in parsed_shelters.iter_mut() {
+        s.map_estimates();
+    }
     parsed_shelters
         .into_iter()
         .map(Shelter::combined_a_star)
