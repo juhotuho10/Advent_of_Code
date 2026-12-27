@@ -118,6 +118,10 @@ impl Program {
 
     fn backwards_recursive_find(remaining_ops: &[Instruction], acc: i64) -> u64 {
         // failed attempt 1, takes way too much time
+        // the approach here is to start from 2026 at the end, apply the operations backwards
+        // and when we find the number that least to the 2026, we just return 1 and keep a cumulative sum
+        // to find how many numbers would lead to 2026, problem is that we would need to iterate possibly trillions of different paths
+        // just the get to the integer where we started from, so it's a no go
         match remaining_ops.first() {
             Some(Instruction { cond, acc_op }) => {
                 let num_before_op = match acc_op {
@@ -176,6 +180,11 @@ impl Program {
     }
 
     fn range_find(self) -> u64 {
+        // We start going forward with a full range from i64 min to i64 max and as we hit conditions where we would apply the op,
+        // we split the range and only apply the operation to one of the ranges
+        // this seems to result in a lot of duplicate ranges, so when we deduplicate the ranges, it doesn't blow out of proportions
+        // and we can just keep a running count of them
+
         // inclusive range, i64::MIN..=i64::MAX
         let mut ranges = vec![Range::new(i64::MIN, i64::MAX)];
 
