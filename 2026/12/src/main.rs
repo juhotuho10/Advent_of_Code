@@ -45,7 +45,7 @@ impl Dir {
         }
     }
 
-    fn delta(self) -> (isize, isize) {
+    fn delta(self) -> (i8, i8) {
         match self {
             Self::N => (0, -1),
             Self::E => (1, 0),
@@ -198,8 +198,8 @@ impl Room {
         previous: &AHashMap<(char, DirCombo), u64>,
         new: &mut AHashMap<(char, DirCombo), u64>,
         pairs: &[DirCombo],
+        entries: &AHashMap<Dir, Vec<(i8, i8)>>,
     ) -> Vec<DirCombo> {
-        let entries = self.valid_entries(previous);
         let mut solved = Vec::new();
 
         for &pair in pairs {
@@ -221,24 +221,17 @@ impl Room {
     fn valid_entries(
         &self,
         costs: &AHashMap<(char, DirCombo), u64>,
-    ) -> AHashMap<Dir, Vec<(isize, isize)>> {
-        let (w, h) = (
-            self.recursive[0].len() as isize,
-            self.recursive.len() as isize,
-        );
-        let mut entries: AHashMap<Dir, Vec<(isize, isize)>> =
+    ) -> AHashMap<Dir, Vec<(i8, i8)>> {
+        let size = self.recursive.len() as i8;
+        let mut entries: AHashMap<Dir, Vec<(i8, i8)>> =
             Dir::ALL.into_iter().map(|dir| (dir, Vec::new())).collect();
 
         for from in Dir::ALL {
-            let edge_len = match from {
-                Dir::N | Dir::S => w,
-                Dir::E | Dir::W => h,
-            };
-            for i in 0..edge_len {
+            for i in 0..size {
                 let (x, y) = match from {
                     Dir::N => (i, 0),
-                    Dir::E => (w - 1, i),
-                    Dir::S => (i, h - 1),
+                    Dir::E => (size - 1, i),
+                    Dir::S => (i, size - 1),
                     Dir::W => (0, i),
                 };
                 let tile = self.recursive[y as usize][x as usize];
@@ -260,22 +253,19 @@ impl Room {
         costs: &AHashMap<(char, DirCombo), u64>,
         from: Dir,
         to: Dir,
-        entries: &[(isize, isize)],
+        entries: &[(i8, i8)],
     ) -> Option<u64> {
-        let (w, h) = (
-            self.recursive[0].len() as isize,
-            self.recursive.len() as isize,
-        );
+        let size = self.recursive.len() as i8;
         let min_step = costs
             .iter()
             .filter(|((_, pair), _)| pair.contains(to))
             .map(|(_, &step)| step + 1)
             .min()?;
-        let estimate = |x: isize, y: isize| {
+        let estimate = |x: i8, y: i8| {
             let distance = match to {
                 Dir::N => y + 1,
-                Dir::E => w - x,
-                Dir::S => h - y,
+                Dir::E => size - x,
+                Dir::S => size - y,
                 Dir::W => x + 1,
             };
             distance as u64 * min_step
@@ -289,7 +279,7 @@ impl Room {
         }
 
         while let Some(Reverse((_, cost, (x, y), entry))) = queue.pop() {
-            if x < 0 || x >= w || y < 0 || y >= h {
+            if x < 0 || x >= size || y < 0 || y >= size {
                 return Some(cost - 1);
             }
             if cost > visited[&((x, y), entry)] {
@@ -308,7 +298,7 @@ impl Room {
 
                 let (dx, dy) = exit.delta();
                 let (nx, ny) = (x + dx, y + dy);
-                let outside = nx < 0 || nx >= w || ny < 0 || ny >= h;
+                let outside = nx < 0 || nx >= size || ny < 0 || ny >= size;
                 if outside && exit != to {
                     continue;
                 }
@@ -359,18 +349,24 @@ fn solution_1(input: &[String]) -> u64 {
     let expansion_count = 8;
 
     let mut recursive_dists = vec![recursive_map];
-    let mut possible_dirs: AHashMap<char, Vec<DirCombo>> = AHashMap::new();
+    let mut recursion_cache: AHashMap<char, (Vec<DirCombo>, AHashMap<Dir, Vec<(i8, i8)>>)> =
+        AHashMap::new();
 
     for i in 0..=expansion_count {
         let mut new_recursion: AHashMap<(char, DirCombo), u64> = AHashMap::new();
 
         for room in parsed.values() {
-            if let Some(expected) = possible_dirs.get(&room.id) {
-                room.solve_recursion(&recursive_dists[i], &mut new_recursion, expected);
+            if let Some((pairs, entries)) = recursion_cache.get(&room.id) {
+                room.solve_recursion(&recursive_dists[i], &mut new_recursion, pairs, entries);
             } else {
-                let solved =
-                    room.solve_recursion(&recursive_dists[i], &mut new_recursion, &DirCombo::ALL);
-                possible_dirs.insert(room.id, solved);
+                let entries = room.valid_entries(&recursive_dists[i]);
+                let solved = room.solve_recursion(
+                    &recursive_dists[i],
+                    &mut new_recursion,
+                    &DirCombo::ALL,
+                    &entries,
+                );
+                recursion_cache.insert(room.id, (solved, entries));
             }
         }
 
