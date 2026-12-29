@@ -207,7 +207,7 @@ impl Room {
                 continue;
             }
 
-            if let Some(len) = self.dijkstra(previous, from, to, from_entries) {
+            if let Some(len) = self.astar(previous, from, to, from_entries) {
                 new.insert((self.id, pair), len);
             }
         }
@@ -250,7 +250,7 @@ impl Room {
         entries
     }
 
-    fn dijkstra(
+    fn astar(
         &self,
         costs: &HashMap<(char, DirCombo), u64>,
         from: Dir,
@@ -261,15 +261,29 @@ impl Room {
             self.recursive[0].len() as isize,
             self.recursive.len() as isize,
         );
+        let min_step = costs
+            .iter()
+            .filter(|((_, pair), _)| pair.contains(to))
+            .map(|(_, &step)| step + 1)
+            .min()?;
+        let estimate = |x: isize, y: isize| {
+            let distance = match to {
+                Dir::N => y + 1,
+                Dir::E => w - x,
+                Dir::S => h - y,
+                Dir::W => x + 1,
+            };
+            distance as u64 * min_step
+        };
         let mut queue = BinaryHeap::new();
         let mut visited = AHashMap::new();
 
         for &(x, y) in entries {
             visited.insert(((x, y), from), 0);
-            queue.push(Reverse((0, (x, y), from)));
+            queue.push(Reverse((estimate(x, y), 0, (x, y), from)));
         }
 
-        while let Some(Reverse((cost, (x, y), entry))) = queue.pop() {
+        while let Some(Reverse((_, cost, (x, y), entry))) = queue.pop() {
             if x < 0 || x >= w || y < 0 || y >= h {
                 return Some(cost - 1);
             }
@@ -299,7 +313,8 @@ impl Room {
                 let old_cost = visited.entry(state).or_insert(u64::MAX);
                 if new_cost < *old_cost {
                     *old_cost = new_cost;
-                    queue.push(Reverse((new_cost, state.0, state.1)));
+                    let priority = new_cost + estimate(nx, ny);
+                    queue.push(Reverse((priority, new_cost, state.0, state.1)));
                 }
             }
         }
