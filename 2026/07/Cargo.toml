@@ -2,3 +2,6 @@
 edition = "2024"
 name = "Advent-of-Code-2026"
 version = "0.1.0"
+
+[dependencies]
+kasuari = "0.4.15"
