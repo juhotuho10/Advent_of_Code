@@ -90,12 +90,26 @@ fn part_2(my_input: &[String]) {
 
 fn solution_1(input: &[String]) -> String {
     let constraints = parse_constraints(input);
-    solve_constraints(&constraints, "SHOVEL")
+    let mut points = HashMap::new();
+    let solver = create_solver(&constraints, &mut points);
+    let target = points.get("SHOVEL").unwrap();
+    format!(
+        "{},{}",
+        solver.get_value(target.x).round() as i32,
+        solver.get_value(target.y).round() as i32
+    )
 }
 
 fn solution_2(input: &[String]) -> String {
     let constraints = parse_constraints(input);
-    solve_constraints(&constraints, "X")
+    let mut points = HashMap::new();
+    let solver = create_solver(&constraints, &mut points);
+    let target = points.get("X").unwrap();
+    format!(
+        "{},{}",
+        solver.get_value(target.x).round() as i32,
+        solver.get_value(target.y).round() as i32
+    )
 }
 
 fn parse_constraints(input: &[String]) -> Vec<Constraint> {
@@ -135,18 +149,20 @@ fn parse_constraints(input: &[String]) -> Vec<Constraint> {
         .collect()
 }
 
-fn solve_constraints(constraints: &[Constraint], target: &str) -> String {
+fn create_solver<'a>(
+    constraints: &'a [Constraint],
+    points: &mut HashMap<&'a str, Point>,
+) -> Solver {
     fn get_point<'a>(points: &mut HashMap<&'a str, Point>, name: &'a str) -> Point {
         *points.entry(name).or_default()
     }
 
     let mut solver = Solver::new();
-    let mut points: HashMap<&str, Point> = HashMap::new();
 
     for constraint in constraints {
         match constraint {
             Constraint::At { name, x, y } => {
-                let point = get_point(&mut points, name);
+                let point = get_point(points, name);
                 solver
                     .add_constraints([
                         point.x | EQ(Strength::REQUIRED) | f64::from(*x),
@@ -160,8 +176,8 @@ fn solve_constraints(constraints: &[Constraint], target: &str) -> String {
                 dx,
                 dy,
             } => {
-                let point = get_point(&mut points, name);
-                let relative = get_point(&mut points, rel_to);
+                let point = get_point(points, name);
+                let relative = get_point(points, rel_to);
                 solver
                     .add_constraints([
                         point.x | EQ(Strength::REQUIRED) | (relative.x + f64::from(*dx)),
@@ -174,9 +190,9 @@ fn solve_constraints(constraints: &[Constraint], target: &str) -> String {
                 first,
                 second,
             } => {
-                let point = get_point(&mut points, name);
-                let first = get_point(&mut points, first);
-                let second = get_point(&mut points, second);
+                let point = get_point(points, name);
+                let first = get_point(points, first);
+                let second = get_point(points, second);
                 solver
                     .add_constraints([
                         point.x | EQ(Strength::REQUIRED) | ((first.x + second.x) / 2.0),
@@ -187,12 +203,7 @@ fn solve_constraints(constraints: &[Constraint], target: &str) -> String {
         }
     }
 
-    let target = points.get(target).unwrap();
-    format!(
-        "{},{}",
-        solver.get_value(target.x).round() as i32,
-        solver.get_value(target.y).round() as i32
-    )
+    solver
 }
 
 fn read_file(file_name: &str) -> Vec<String> {
