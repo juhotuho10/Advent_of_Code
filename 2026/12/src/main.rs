@@ -56,6 +56,10 @@ impl Dir {
     }
 }
 
+fn coord_to_index(x: i8, y: i8, stride: usize) -> usize {
+    (y + 1) as usize * stride + (x + 1) as usize
+}
+
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 enum DirCombo {
     NE,
@@ -237,11 +241,12 @@ impl Room {
             };
             distance as u64 * min_step
         };
-        let mut queue = BinaryHeap::new();
-        let mut visited = AHashMap::new();
+        let stride = self.recursive.len() + 2;
+        let mut queue = BinaryHeap::with_capacity(64);
+        let mut visited = vec![[u64::MAX; Dir::ALL.len()]; stride * stride];
 
         for &(x, y) in entries {
-            visited.insert(((x, y), from), 0);
+            visited[coord_to_index(x, y, stride)][from as usize] = 0;
             queue.push(Reverse((estimate(x, y), 0, (x, y), from)));
         }
 
@@ -249,7 +254,7 @@ impl Room {
             if x < 0 || x >= size || y < 0 || y >= size {
                 return Some(cost - 1);
             }
-            if cost > visited[&((x, y), entry)] {
+            if cost > visited[coord_to_index(x, y, stride)][entry as usize] {
                 continue;
             }
 
@@ -266,12 +271,12 @@ impl Room {
                 }
 
                 let new_cost = cost + step + 1;
-                let state = ((nx, ny), exit.opposite());
-                let old_cost = visited.entry(state).or_insert(u64::MAX);
+                let next_entry = exit.opposite();
+                let old_cost = &mut visited[coord_to_index(nx, ny, stride)][next_entry as usize];
                 if new_cost < *old_cost {
                     *old_cost = new_cost;
                     let priority = new_cost + estimate(nx, ny);
-                    queue.push(Reverse((priority, new_cost, state.0, state.1)));
+                    queue.push(Reverse((priority, new_cost, (nx, ny), next_entry)));
                 }
             }
         }
