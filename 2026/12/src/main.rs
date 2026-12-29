@@ -197,10 +197,12 @@ impl Room {
         &self,
         previous: &AHashMap<(char, DirCombo), u64>,
         new: &mut AHashMap<(char, DirCombo), u64>,
-    ) {
+        pairs: &[DirCombo],
+    ) -> Vec<DirCombo> {
         let entries = self.valid_entries(previous);
+        let mut solved = Vec::new();
 
-        for pair in DirCombo::ALL {
+        for &pair in pairs {
             let [from, to] = pair.dirs();
             let from_entries = &entries[&from];
             if from_entries.is_empty() {
@@ -209,8 +211,11 @@ impl Room {
 
             if let Some(len) = self.astar(previous, from, to, from_entries) {
                 new.insert((self.id, pair), len);
+                solved.push(pair);
             }
         }
+
+        solved
     }
 
     fn valid_entries(
@@ -354,12 +359,19 @@ fn solution_1(input: &[String]) -> u64 {
     let expansion_count = 8;
 
     let mut recursive_dists = vec![recursive_map];
+    let mut possible_dirs: AHashMap<char, Vec<DirCombo>> = AHashMap::new();
 
     for i in 0..=expansion_count {
         let mut new_recursion: AHashMap<(char, DirCombo), u64> = AHashMap::new();
 
         for room in parsed.values() {
-            room.solve_recursion(&recursive_dists[i as usize], &mut new_recursion);
+            if let Some(expected) = possible_dirs.get(&room.id) {
+                room.solve_recursion(&recursive_dists[i], &mut new_recursion, expected);
+            } else {
+                let solved =
+                    room.solve_recursion(&recursive_dists[i], &mut new_recursion, &DirCombo::ALL);
+                possible_dirs.insert(room.id, solved);
+            }
         }
 
         recursive_dists.push(new_recursion);
