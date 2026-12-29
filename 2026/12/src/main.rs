@@ -17,7 +17,7 @@ finish all other days with 2 star answers
 
 use std::{
     cmp::Reverse,
-    collections::{BinaryHeap, HashMap},
+    collections::BinaryHeap,
     fs::File,
     io::{BufRead, BufReader},
     time::Instant,
@@ -134,7 +134,7 @@ struct Room {
 }
 
 impl Room {
-    fn solve_floor(&self, char_map: &mut HashMap<(char, DirCombo), u64>) {
+    fn solve_floor(&self, char_map: &mut AHashMap<(char, DirCombo), u64>) {
         let max = self.mundane.len() - 1;
         let mid = max / 2;
 
@@ -160,9 +160,9 @@ impl Room {
         }
     }
 
-    fn floor_bfs(&self, start: (usize, usize)) -> HashMap<(usize, usize), u64> {
+    fn floor_bfs(&self, start: (usize, usize)) -> AHashMap<(usize, usize), u64> {
         let mut queue = vec![start];
-        let mut dists = HashMap::from([(start, 0)]);
+        let mut dists = AHashMap::from([(start, 0)]);
         let mut head = 0;
 
         while head < queue.len() {
@@ -195,8 +195,8 @@ impl Room {
 
     fn solve_recursion(
         &self,
-        previous: &HashMap<(char, DirCombo), u64>,
-        new: &mut HashMap<(char, DirCombo), u64>,
+        previous: &AHashMap<(char, DirCombo), u64>,
+        new: &mut AHashMap<(char, DirCombo), u64>,
     ) {
         let entries = self.valid_entries(previous);
 
@@ -215,13 +215,13 @@ impl Room {
 
     fn valid_entries(
         &self,
-        costs: &HashMap<(char, DirCombo), u64>,
-    ) -> HashMap<Dir, Vec<(isize, isize)>> {
+        costs: &AHashMap<(char, DirCombo), u64>,
+    ) -> AHashMap<Dir, Vec<(isize, isize)>> {
         let (w, h) = (
             self.recursive[0].len() as isize,
             self.recursive.len() as isize,
         );
-        let mut entries: HashMap<Dir, Vec<(isize, isize)>> =
+        let mut entries: AHashMap<Dir, Vec<(isize, isize)>> =
             Dir::ALL.into_iter().map(|dir| (dir, Vec::new())).collect();
 
         for from in Dir::ALL {
@@ -252,7 +252,7 @@ impl Room {
 
     fn astar(
         &self,
-        costs: &HashMap<(char, DirCombo), u64>,
+        costs: &AHashMap<(char, DirCombo), u64>,
         from: Dir,
         to: Dir,
         entries: &[(isize, isize)],
@@ -345,8 +345,8 @@ fn part_1(_my_input: &[String]) {
 }
 
 fn solution_1(input: &[String]) -> u64 {
-    let parsed: HashMap<char, Room> = parse_input(input);
-    let mut recursive_map: HashMap<(char, DirCombo), u64> = HashMap::new();
+    let parsed: AHashMap<char, Room> = parse_input(input);
+    let mut recursive_map: AHashMap<(char, DirCombo), u64> = AHashMap::new();
     for room in parsed.values() {
         room.solve_floor(&mut recursive_map);
     }
@@ -356,7 +356,7 @@ fn solution_1(input: &[String]) -> u64 {
     let mut recursive_dists = vec![recursive_map];
 
     for i in 0..=expansion_count {
-        let mut new_recursion: HashMap<(char, DirCombo), u64> = HashMap::new();
+        let mut new_recursion: AHashMap<(char, DirCombo), u64> = AHashMap::new();
 
         for room in parsed.values() {
             room.solve_recursion(&recursive_dists[i as usize], &mut new_recursion);
@@ -372,9 +372,9 @@ fn solution_1(input: &[String]) -> u64 {
         .unwrap()
 }
 
-fn parse_input(input: &[String]) -> HashMap<char, Room> {
+fn parse_input(input: &[String]) -> AHashMap<char, Room> {
     let mut input_iter = input.iter();
-    let mut room_map = HashMap::new();
+    let mut room_map = AHashMap::new();
     while let Some(room_name_str) = input_iter.next() {
         if room_name_str.is_empty() {
             continue;
